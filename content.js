@@ -62,9 +62,53 @@
     const mm = decodeURIComponent(m[1]).match(/u=(\d+)/);
     return mm ? mm[1] : null;
   }
+  const RESERVED_PATHS = new Set([
+    'home', 'explore', 'notifications', 'messages', 'i', 'compose', 'settings',
+    'search', 'jobs', 'grok', 'communities', 'bookmarks', 'lists', 'articles',
+    'chat', 'calls', 'history', 'premium', 'creator-studio', 'tos', 'privacy',
+  ]);
   function getMyHandle() {
+    const cacheKey = viewerId ? 'xmf_handle_' + viewerId : null;
+    const saveCache = (h) => {
+      if (h && cacheKey) try { localStorage.setItem(cacheKey, h); } catch {}
+      return h;
+    };
+    const pick = (raw) => {
+      if (!raw) return null;
+      const s = String(raw).trim().replace(/^@+/, '').replace(/^\/+/, '').split('/')[0];
+      if (!s || !/^[A-Za-z0-9_]{1,15}$/.test(s) || RESERVED_PATHS.has(s.toLowerCase())) return null;
+      return s;
+    };
+    // 1. 旧版/标准侧边栏 Profile 链接
     const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    return a ? a.getAttribute('href').replace(/^\//, '') : null;
+    const h1 = a && pick(a.getAttribute('href'));
+    if (h1) return saveCache(h1);
+    // 2. 新版侧边栏 Profile 链接（按 aria-label 或 header nav 匹配）
+    const navProfile = document.querySelector(
+      'header[role="banner"] a[aria-label="Profile" i], header[role="banner"] a[aria-label="个人资料"], header[role="banner"] a[aria-label="プロフィール"]'
+    );
+    const h2 = navProfile && pick(navProfile.getAttribute('href'));
+    if (h2) return saveCache(h2);
+    // 3. 左下角账号切换器里的 @handle 或头像 testid
+    const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    if (sw) {
+      const m = (sw.textContent || '').match(/@([A-Za-z0-9_]{1,15})\b/);
+      const h3 = m && pick(m[1]);
+      if (h3) return saveCache(h3);
+    }
+    const av = document.querySelector('header[role="banner"] [data-testid^="UserAvatar-Container-"]');
+    if (av) {
+      const h4 = pick((av.getAttribute('data-testid') || '').replace('UserAvatar-Container-', ''));
+      if (h4) return saveCache(h4);
+    }
+    // 4. 兜底使用上次缓存的 handle
+    if (cacheKey) {
+      try {
+        const cached = pick(localStorage.getItem(cacheKey));
+        if (cached) return cached;
+      } catch {}
+    }
+    return null;
   }
 
   async function waitFor(sel, ms) {
@@ -200,7 +244,14 @@
       return true;
     } catch (e) {
       console.warn('[清理助手] chrome.storage.local.set 失败:', e);
-      setProg('本地存储空间不足，结果保存失败');
+      const msg = String((e && e.message) || e || '');
+      if (/context invalidated/i.test(msg)) {
+        setProg('扩展已更新，请刷新当前页面后再试');
+      } else if (/quota/i.test(msg)) {
+        setProg('本地存储空间不足，结果保存失败');
+      } else {
+        setProg('本地保存失败：' + (msg || '请刷新页面后再试'));
+      }
       return false;
     }
   }
@@ -2138,15 +2189,18 @@
 
   async function startScan() {
     if (S.scanning || S.bulk) return { ok: false, error: '正在执行其他任务' };
-    const handle = getMyHandle();
-    if (!handle) {
-      setProg('没识别到你的账号，等页面加载完再试');
-      return { ok: false, error: '没识别到你的账号，等页面加载完再试' };
+    if (!viewerId) viewerId = getViewerId();
+    if (!viewerId) {
+      setProg('没识别到你的登录状态，请确认已登录 X 并刷新页面');
+      return { ok: false, error: '没识别到你的登录状态，请确认已登录 X 并刷新页面' };
     }
-    const target = '/' + handle + '/following';
-    const onFollowingPage = location.pathname.toLowerCase() === target.toLowerCase();
+    const handle = getMyHandle();
+    const target = handle ? '/' + handle + '/following' : null;
+    const onFollowingPage = target
+      ? location.pathname.toLowerCase() === target.toLowerCase()
+      : /^\/[^/]+\/following\/?$/i.test(location.pathname);
     const token = ++SC.token;
-    const domTotal = readFollowingCount(handle);
+    const domTotal = handle ? readFollowingCount(handle) : 0;
     Object.assign(SC, { t0: Date.now(), count: 0, total: domTotal || S.st.lastCount || 0, note: '' });
     setScanningUI(true);
     setProg('正在读取关注列表…');
@@ -2155,6 +2209,11 @@
     if (token !== SC.token) return { ok: false, aborted: true };
     setScanningUI(false);
     if (r.needScroll) {
+      if (!target) {
+        const msg = '快速模式不可用（' + (r.fastErr || '未知原因') + '），请手动打开你的「正在关注」页面后再点扫描';
+        setProg(msg);
+        return { ok: false, error: msg };
+      }
       sessionStorage.setItem('xmf_autoscan', '1');
       setProg('快速模式不可用（' + (r.fastErr || '未知原因') + '），正在打开关注页改用滚动读取…');
       setTimeout(() => (location.href = target), 800);
