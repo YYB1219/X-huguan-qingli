@@ -196,6 +196,7 @@
         ignored: {},
         nonFollowback: [],
         lastScanAt: 0,
+        scanCount: 0,
         lastCount: 0,
         unknown: 0,
         whitelist: {},
@@ -1706,7 +1707,7 @@
           'div',
           { class: 'xmf-step' },
           h('span', { class: 'xmf-step-num' }, '1'),
-          h('div', null, h('div', { class: 'xmf-step-title' }, '点击「扫描」'), h('div', { class: 'xmf-step-desc' }, '建立当前关注与互关基线，找出未回关账号'))
+          h('div', null, h('div', { class: 'xmf-step-title' }, '点击「扫描」'), h('div', { class: 'xmf-step-desc' }, '建立当前关注与互关基线，找出未回关账号；以前取关你的人首次会混在未回关里，下次扫描起才能准确分出'))
         ),
         h(
           'div',
@@ -1803,6 +1804,8 @@
         hint = '「账号受限」是被 X 限制，「关注清零」是对方清空了关注，通常非主动取关。';
       } else if (S.tab === 'unf' && !Object.keys(st.unfollowers).length) {
         hint = `已记录 ${mutualCount} 个互关基线，暂未发现取关；可切到「未回关」整理。`;
+      } else if (S.tab === 'nfb' && (st.scanCount || 0) <= 1) {
+        hint = '首次扫描是建基线：以前取关你的人和从没回关的人暂时分不开，都在这里；下次扫描起，取关你的人会准确出现在「取关了我」。';
       }
       if (st.lastCount && st.unknown > st.lastCount * 0.5)
         hint += (hint ? ' ' : '') + '⚠ 部分账号关系状态未知，X 接口可能有变化。';
@@ -2313,6 +2316,7 @@
     } else {
       st.nonFollowback = fresh;
       st.unknown = users.filter((u) => u.followedBy == null).length;
+      st.scanCount = (st.scanCount || (st.lastScanAt ? 1 : 0)) + 1;
       st.lastScanAt = now;
       st.lastCount = users.length;
     }
