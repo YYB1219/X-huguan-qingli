@@ -471,7 +471,8 @@
                   'div',
                   { class: 'xmf-stat clickable', onclick: () => setTab('nfb') },
                   ref('dashNfb', h('div', { class: 'xmf-stat-val warn' }, '0')),
-                  h('div', { class: 'xmf-stat-lbl' }, '未回关')
+                  h('div', { class: 'xmf-stat-lbl' }, '未回关'),
+                  ref('dashNfbSub', h('div', { class: 'xmf-stat-sub' }, ''))
                 )
               ),
               ref(
@@ -480,7 +481,8 @@
                   'div',
                   { class: 'xmf-stat clickable active', onclick: () => setTab('unf') },
                   ref('dashUnf', h('div', { class: 'xmf-stat-val danger' }, '0')),
-                  h('div', { class: 'xmf-stat-lbl' }, '取关了我')
+                  h('div', { class: 'xmf-stat-lbl' }, '取关了我'),
+                  ref('dashUnfSub', h('div', { class: 'xmf-stat-sub' }, ''))
                 )
               )
             ),
@@ -1756,6 +1758,10 @@
     R.dashMutual.textContent = fmtNum(mutualCount);
     R.dashNfb.textContent = fmtNum(cleanableNfb);
     R.dashUnf.textContent = fmtNum(cleanableUnfReal);
+    if (R.dashNfbSub)
+      R.dashNfbSub.textContent = `总计 ${fmtNum(rawNfb)} · 保护 ${fmtNum(Math.max(0, rawNfb - cleanableNfb))}`;
+    if (R.dashUnfSub)
+      R.dashUnfSub.textContent = `总计 ${fmtNum(rawUnfReal)} · 保护 ${fmtNum(Math.max(0, rawUnfReal - cleanableUnfReal))}`;
     if (R.dashNfbCard) {
       R.dashNfbCard.title = `可清理 ${cleanableNfb}（总计 ${rawNfb}，已保护/忽略 ${Math.max(0, rawNfb - cleanableNfb)}），点击切换`;
       R.dashNfbCard.classList.toggle('active', S.tab === 'nfb');
