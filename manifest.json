@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "清理助手 for X",
   "short_name": "清理助手",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "一键找出取关你和未回关的账号，全自动分批清理：大V过滤、白名单保护、排序筛选、清理历史可回关。数据只存本地。",
   "permissions": [
     "storage",

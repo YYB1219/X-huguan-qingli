@@ -1,4 +1,4 @@
-// 清理助手 for X v2.1.0 — 扩展隔离环境：面板 UI、分片本地存储、排序筛选、预览弹窗、清理历史与全自动调度
+// 清理助手 for X v2.2.0 — 扩展隔离环境：面板 UI、分片本地存储、排序筛选、预览弹窗、清理历史与全自动调度
 (() => {
   if (window.top !== window) return;
 
@@ -942,7 +942,7 @@
                 h(
                   'div',
                   { class: 'xmf-sv-desc', style: 'text-align:center;font-size:11px;opacity:0.75;padding:2px 0;' },
-                  '清理助手 v2.1.0 · 数据仅保存在本地浏览器'
+                  '清理助手 v2.2.0 · 数据仅保存在本地浏览器'
                 )
               )
             )
