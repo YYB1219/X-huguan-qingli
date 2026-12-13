@@ -194,6 +194,7 @@
         mutual: {},
         unfollowers: {},
         ignored: {},
+        blacklist: {},
         nonFollowback: [],
         lastScanAt: 0,
         scanCount: 0,
@@ -210,6 +211,7 @@
     );
     if (!st.whitelist || typeof st.whitelist !== 'object') st.whitelist = {};
     if (!st.ignored || typeof st.ignored !== 'object') st.ignored = {};
+    if (!st.blacklist || typeof st.blacklist !== 'object') st.blacklist = {};
     if (!st.auto || typeof st.auto !== 'object') st.auto = { running: false, phase: AUTO_PHASES.IDLE, startedAt: 0 };
     if (st.lastReport && typeof st.lastReport !== 'object') st.lastReport = null;
     st.settings = mergeSettings(st.settings);
@@ -722,7 +724,8 @@
               ref('svTabRules', h('button', { class: 'on', onclick: () => setSvTab('rules') }, '规则')),
               ref('svTabWl', h('button', { onclick: () => setSvTab('whitelist') }, '白名单')),
               ref('svTabIgn', h('button', { onclick: () => setSvTab('ignored') }, '已忽略')),
-              ref('svTabHist', h('button', { onclick: () => setSvTab('history') }, '历史'))
+              ref('svTabHist', h('button', { onclick: () => setSvTab('history') }, '历史')),
+              ref('svTabBl', h('button', { onclick: () => setSvTab('blacklist') }, '黑名单'))
             ),
             ref(
               'svBody',
@@ -903,6 +906,36 @@
                     ),
                     h('div', { class: 'xmf-sv-desc' }, `保留最近 ${HISTORY_MAX} 条取关记录，误删账号可在此一键重新关注`),
                     ref('histList', h('div', { class: 'xmf-mini-list' }))
+                  )
+                ),
+
+                // Pane 5: 黑名单（取关过你的人永久留底）
+                ref(
+                  'paneBl',
+                  h(
+                    'div',
+                    { class: 'xmf-sv-card', hidden: true },
+                    h(
+                      'div',
+                      { class: 'xmf-sv-sec-title' },
+                      h('span', null, '黑名单 ', ref('blCount', h('span', { class: 'xmf-sv-sec-badge' }, '0'))),
+                      h(
+                        'div',
+                        { class: 'xmf-sv-btns' },
+                        h('button', { class: 'xmf-btn xs', onclick: () => exportBlacklistCsv() }, '导出CSV'),
+                        h('button', { class: 'xmf-btn xs', onclick: () => exportBlacklistTxt() }, '导出名单'),
+                        ref('blClearBtn', h('button', { class: 'xmf-btn xs danger', onclick: () => clearBlacklist() }, '清空'))
+                      )
+                    ),
+                    h('div', { class: 'xmf-sv-desc' }, '扫描发现「真的取关」你的人会自动记录在这里，永久保存；以后在列表里再出现会挂「黑名单」标。也可粘贴 @用户名 批量导入（一行一个）。'),
+                    ref('blText', h('textarea', { class: 'xmf-wl-ta', rows: 3, placeholder: '@someone\n@another' })),
+                    h(
+                      'div',
+                      { class: 'xmf-sv-acts' },
+                      ref('blMsg', h('span', { class: 'xmf-set-msg' })),
+                      h('button', { class: 'xmf-btn sm pri', onclick: () => importBlacklist() }, '导入黑名单')
+                    ),
+                    ref('blList', h('div', { class: 'xmf-mini-list' }))
                   )
                 ),
 
@@ -1128,14 +1161,16 @@
 
   function setSvTab(tab) {
     S.svTab = tab;
-    const map = { rules: R.svTabRules, whitelist: R.svTabWl, ignored: R.svTabIgn, history: R.svTabHist };
+    const map = { rules: R.svTabRules, whitelist: R.svTabWl, ignored: R.svTabIgn, history: R.svTabHist, blacklist: R.svTabBl };
     for (const [k, btn] of Object.entries(map)) if (btn) btn.classList.toggle('on', k === tab);
     R.paneRules.hidden = tab !== 'rules';
     R.paneWl.hidden = tab !== 'whitelist';
     R.paneIgn.hidden = tab !== 'ignored';
     R.paneHist.hidden = tab !== 'history';
+    if (R.paneBl) R.paneBl.hidden = tab !== 'blacklist';
     if (tab === 'ignored') renderIgnoredList();
     if (tab === 'history') renderHistoryList();
+    if (tab === 'blacklist') renderBlacklist();
     if (R.svBody) R.svBody.scrollTop = 0;
   }
 
@@ -1255,6 +1290,160 @@
     return 'real';
   }
   const isReal = (u) => accountState(u) === 'real';
+
+  // ---------- 黑名单：取关过你的人永久留底 ----------
+  const blKey = (u) => (u && u.id ? String(u.id) : u && u.screen_name ? 'h:' + u.screen_name.toLowerCase() : '');
+  function blEntry(u) {
+    const bl = (S.st && S.st.blacklist) || {};
+    if (u && u.id && bl[String(u.id)]) return bl[String(u.id)];
+    if (u && u.screen_name && bl['h:' + u.screen_name.toLowerCase()]) return bl['h:' + u.screen_name.toLowerCase()];
+    return null;
+  }
+  const isBlacklisted = (u) => !!blEntry(u);
+  function recordBlacklist(st, u, source) {
+    if (!u || (!u.id && !u.screen_name)) return;
+    if (!st.blacklist || typeof st.blacklist !== 'object') st.blacklist = {};
+    const key = blKey(u);
+    const now = Date.now();
+    const old = st.blacklist[key];
+    if (old) {
+      old.times = (old.times || 1) + 1;
+      old.lastAt = now;
+      if (u.screen_name) old.screen_name = u.screen_name;
+      if (u.name) old.name = u.name;
+      if (u.avatar) old.avatar = u.avatar;
+    } else {
+      st.blacklist[key] = {
+        id: u.id || '',
+        screen_name: u.screen_name || '',
+        name: u.name || '',
+        avatar: u.avatar || '',
+        firstAt: now,
+        lastAt: now,
+        times: 1,
+        source: source || 'auto',
+      };
+    }
+  }
+  async function toggleBlacklist(u) {
+    const entry = blEntry(u);
+    if (entry) {
+      delete S.st.blacklist[blKey(entry.id ? entry : u)];
+      if (u.screen_name) delete S.st.blacklist['h:' + u.screen_name.toLowerCase()];
+      setProg(`已将 @${u.screen_name} 移出黑名单`);
+    } else {
+      recordBlacklist(S.st, u, 'manual');
+      setProg(`已将 @${u.screen_name} 加入黑名单（可在「设置 → 黑名单」中管理）`);
+    }
+    await save();
+    render();
+  }
+  function downloadText(text, filename, type) {
+    const url = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' }));
+    const a = h('a', { href: url, download: filename });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function blacklistEntries() {
+    return Object.values((S.st && S.st.blacklist) || {}).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  }
+  function exportBlacklistCsv() {
+    const list = blacklistEntries();
+    if (!list.length) return setProg('黑名单为空');
+    const rows = [['名称', '用户名', '主页', '首次发现', '最近发现', '取关次数', '来源']].concat(
+      list.map((u) => [
+        u.name || '',
+        u.screen_name ? '@' + u.screen_name : '',
+        u.screen_name ? location.origin + '/' + u.screen_name : '',
+        u.firstAt ? fmtDate(u.firstAt) : '',
+        u.lastAt ? fmtDate(u.lastAt) : '',
+        u.times || 1,
+        u.source === 'manual' ? '手动' : u.source === 'import' ? '导入' : '自动检测',
+      ])
+    );
+    const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    downloadText(csv, `x-黑名单-${fmtDate(Date.now()).slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
+  }
+  function exportBlacklistTxt() {
+    const list = blacklistEntries().filter((u) => u.screen_name);
+    if (!list.length) return setProg('黑名单为空');
+    downloadText(list.map((u) => '@' + u.screen_name).join('\n') + '\n', `x-黑名单-${fmtDate(Date.now()).slice(0, 10)}.txt`);
+  }
+  async function importBlacklist() {
+    const text = R.blText ? R.blText.value : '';
+    const handles = [...new Set((text.match(/@?[A-Za-z0-9_]{1,15}/g) || []).map((x) => x.replace(/^@/, '').toLowerCase()))];
+    let added = 0;
+    for (const handle of handles) {
+      if (blEntry({ screen_name: handle })) continue;
+      recordBlacklist(S.st, { screen_name: handle }, 'import');
+      added++;
+    }
+    if (added) await save();
+    if (R.blMsg) R.blMsg.textContent = added ? `已导入 ${added} 人` : '没有可导入的新账号';
+    if (R.blText) R.blText.value = '';
+    renderBlacklist();
+    render();
+  }
+  async function clearBlacklist() {
+    const n = blacklistEntries().length;
+    if (!n) return;
+    const choice = await showModal({
+      title: '清空黑名单',
+      desc: `确定清空全部 ${n} 个黑名单账号？此操作不可撤销。`,
+      confirmText: '清空',
+    });
+    if (choice !== 'confirm') return;
+    S.st.blacklist = {};
+    await save();
+    renderBlacklist();
+    render();
+  }
+  function renderBlacklist() {
+    if (!R.blList || !S.st) return;
+    const list = blacklistEntries();
+    if (R.blCount) R.blCount.textContent = String(list.length);
+    if (R.blClearBtn) R.blClearBtn.hidden = list.length === 0;
+    if (!list.length) {
+      R.blList.replaceChildren(h('div', { class: 'xmf-empty' }, '暂无黑名单账号，扫描发现取关你的人会自动记录'));
+      return;
+    }
+    R.blList.replaceChildren(
+      ...list.slice(0, 300).map((u) => {
+        const handle = u.screen_name ? '@' + u.screen_name : 'ID: ' + u.id;
+        return h(
+          'div',
+          { class: 'xmf-mini-row' },
+          h('img', { class: 'xmf-mini-av', src: u.avatar || '', alt: '' }),
+          h(
+            'div',
+            { class: 'xmf-mini-info' },
+            h('div', { class: 'xmf-mini-name' }, u.name || handle),
+            h(
+              'div',
+              { class: 'xmf-mini-meta' },
+              u.screen_name ? h('a', { href: '/' + u.screen_name, target: '_blank', rel: 'noopener' }, handle) : handle,
+              ` · 取关 ${u.times || 1} 次` + (u.lastAt ? ' · ' + fmtDate(u.lastAt).slice(0, 10) : '')
+            )
+          ),
+          h(
+            'button',
+            {
+              class: 'xmf-btn xs',
+              onclick: async () => {
+                delete S.st.blacklist[blKey(u)];
+                await save();
+                renderBlacklist();
+                render();
+              },
+            },
+            '移除'
+          )
+        );
+      })
+    );
+  }
 
   function setKind(k) {
     S.kind = k;
@@ -1872,6 +2061,16 @@
     return null;
   }
 
+  function blacklistTag(u) {
+    const entry = blEntry(u);
+    if (!entry) return null;
+    return h(
+      'span',
+      { class: 'xmf-tag black', title: `黑名单：取关过你 ${entry.times || 1} 次` + (entry.lastAt ? '，最近 ' + fmtDate(entry.lastAt).slice(0, 10) : '') },
+      '黑名单'
+    );
+  }
+
   function bigVTag(u) {
     if (!isBigVAccount(u)) return null;
     const cfg = getSettings().bigV;
@@ -1909,6 +2108,7 @@
           h('span', { class: 'xmf-nm', 'data-uid': u.id }, u.name || u.screen_name),
           u.blue ? h('span', { class: 'xmf-badge' + (u.verifiedType === 'Business' ? ' gold' : ''), title: '已认证' }, '✓') : null,
           bigVTag(u),
+          blacklistTag(u),
           stateTag(u)
         ),
         h('a', { class: 'xmf-handle', 'data-uid': u.id, href: '/' + u.screen_name, target: '_blank', rel: 'noopener' }, '@' + u.screen_name),
@@ -1928,7 +2128,12 @@
           'div',
           { class: 'xmf-acts-sub' },
           h('button', { class: 'xmf-btn xs', title: '一键加入白名单永久保护', onclick: () => addToWhitelist(u) }, '+白'),
-          h('button', { class: 'xmf-btn xs', title: '以后不再显示（可在设置中恢复）', onclick: () => ignore(u) }, '忽略')
+          h('button', { class: 'xmf-btn xs', title: '以后不再显示（可在设置中恢复）', onclick: () => ignore(u) }, '忽略'),
+          h(
+            'button',
+            { class: 'xmf-btn xs' + (isBlacklisted(u) ? ' danger' : ''), title: isBlacklisted(u) ? '已在黑名单，点击移出' : '加入黑名单永久留底', onclick: () => toggleBlacklist(u) },
+            isBlacklisted(u) ? '已黑' : '拉黑'
+          )
         )
       )
     );
@@ -2298,6 +2503,7 @@
       const u = cur.get(id);
       if (u && u.followedBy === false && !st.unfollowers[id]) {
         st.unfollowers[id] = { ...u, detectedAt: now };
+        if (isReal(u)) recordBlacklist(st, u, 'auto');
         added++;
       }
     }
